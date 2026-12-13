@@ -46,17 +46,36 @@
 <script>
 // The tunnel address changes when the test server is restarted. This page
 // reads the current one from live.json and sends the browser there.
+//
+// The address in the file can be a few minutes old: the tunnel changes its
+// address every hour, and the page that holds it is written every two
+// minutes. A dead address looks like a broken page, so it is checked before
+// the browser is sent there, and a dead one is replaced by the next reading.
 (async () => {
-  try {
-    const answer = await fetch('live.json?t=' + Date.now(), { cache: 'no-store' });
-    const data = await answer.json();
-    const target = data.url.replace(/\/$/, '') + '/account';
-    document.getElementById('go').href = target;
-    document.getElementById('where').textContent = target;
-    location.replace(target);
-  } catch (error) {
-    document.getElementById('where').textContent = 'The live address is not known right now.';
+  const go = document.getElementById('go');
+  const where = document.getElementById('where');
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      const answer = await fetch('live.json?t=' + Date.now(), { cache: 'no-store' });
+      const data = await answer.json();
+      const target = data.url.replace(/\/$/, '') + '/account';
+      go.href = target;
+      where.textContent = target;
+
+      // A cross origin check: the answer is not read, only the fact that it
+      // came back at all. A dead address throws here.
+      await fetch(target, { mode: 'no-cors' });
+      location.replace(target);
+      return;
+    } catch (error) {
+      // The address was dead - read the file again, it may be new already.
+    }
+    await wait(3000);
   }
+
+  where.textContent = 'The live address is not known right now.';
 })();
 </script>
 </body>
